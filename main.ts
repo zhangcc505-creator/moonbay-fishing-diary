@@ -1,43 +1,43 @@
-// main.ts —— 《月亮湾钓鱼日记》打包脚本（Node.js 22 直接运行：node main.ts）
+// Moonbay Fishing Diary — entry hand-in program (Node 22, standard library only).
 //
-// 职责：
-//   1. 检查游戏静态文件是否齐全（game/index.html 为单文件游戏本体）。
-//   2. 把 game/ 下的静态文件复制到 dist/，作为可离线打开的发布目录。
-//   3. 打印文件清单与大小，方便提交前核对。
+// The game itself is the static site under game/ (game/index.html, a single-file
+// canvas fishing game that plays offline in a desktop browser). This program is
+// only the courier: it copies game/ and screenshots/ from beside this file into
+// the output directory and writes dossier.json there with buildDossier from the
+// vendored make.fun library, which is the summary the judge reads.
 //
-// 游戏本身是单个 index.html（Canvas 手写绘制、无外部资源），
-// 不需要构建步骤；本脚本只做校验与打包复制。
-import { existsSync, mkdirSync, copyFileSync, readdirSync, statSync } from "node:fs";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+// Outside the grader, MAKEFUN_OUTPUT_DIR stands in for /output:
+//   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
-const root: string = dirname(fileURLToPath(import.meta.url));
-const gameDir: string = join(root, "game");
-const distDir: string = join(root, "dist");
-const entry: string = join(gameDir, "index.html");
+import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { buildDossier, type DossierCaps } from './vendor/makefun-game.ts';
 
-if (!existsSync(entry)) {
-  console.error("❌ 缺少游戏本体文件：game/index.html");
-  process.exit(1);
+const here = fileURLToPath(new URL('.', import.meta.url));
+const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+
+// The scorer's caps for this competition: dossier text budget, at most 4
+// screenshots of at most 256 KiB each, and the game/ tree limits.
+const caps: DossierCaps = {
+  text_max_bytes: 163840,
+  screenshots: { max: 4, max_bytes: 262144 },
+  game_max_files: 993,
+  game_max_bytes: 50331648,
+  game_path_max_bytes: 1000,
+};
+
+mkdirSync(out, { recursive: true });
+cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
+mkdirSync(join(out, 'screenshots'), { recursive: true });
+if (existsSync(join(here, 'screenshots'))) {
+  cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
 }
 
-mkdirSync(distDir, { recursive: true });
-
-let total = 0;
-for (const name of readdirSync(gameDir)) {
-  const src = join(gameDir, name);
-  if (!statSync(src).isFile()) continue;
-  const dst = join(distDir, name);
-  copyFileSync(src, dst);
-  const size = statSync(dst).size;
-  total += size;
-  console.log(`📦 dist/${name}  ${(size / 1024).toFixed(1)} KB`);
+try {
+  writeFileSync(join(out, 'dossier.json'), buildDossier(out, caps));
+  console.log('dossier.json written to', out);
+} catch (err) {
+  console.error('main.ts: no dossier.json written:', err instanceof Error ? err.message : err);
+  process.exitCode = 1;
 }
-
-const shotsDir = join(root, "screenshots");
-if (existsSync(shotsDir)) {
-  const shots = readdirSync(shotsDir).filter((f) => f.endsWith(".png"));
-  console.log(`🖼️  截图 ${shots.length} 张：${shots.join(", ") || "（无）"}`);
-}
-
-console.log(`✅ 打包完成，共 ${(total / 1024).toFixed(1)} KB。打开 dist/index.html 即可离线游玩。`);
